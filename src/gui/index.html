@@ -1,1005 +1,1026 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lotus LED</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
+/* ─────────────────────────────────────────────────────────────────────────────
+   The panel has no accent colour of its own. --live is written from JS to
+   whatever the strip is currently showing, so the interface is tinted by the
+   light it controls. --accent is that colour lifted to a legible luminance so
+   the UI still reads when the strip is dark or off.
+   ───────────────────────────────────────────────────────────────────────── */
 :root {
-  --bg:      #0d0d0f;
-  --surface: #17171c;
-  --card:    #1e1e26;
-  --border:  #2a2a38;
-  --accent:  #7c5cbf;
-  --accent2: #b06fe3;
-  --text:    #e8e8f0;
-  --muted:   #7a7a98;
-  --green:   #4ade80;
-  --red:     #f87171;
-  --radius:  12px;
+  --void:   #0B0D10;
+  --panel:  #14171C;
+  --raised: #1A1E25;
+  --line:   #242A33;
+  --text:   #E8EAED;
+  --dim:    #868E9B;
+  --faint:  #5A616D;
+
+  --ch-r: #FF3B30;
+  --ch-g: #34C759;
+  --ch-b: #0A84FF;
+
+  --live:   #FF641E;
+  --accent: #FF8A4C;
+
+  --ease: cubic-bezier(.22, .61, .36, 1);
+  --radius: 10px;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  background: var(--bg);
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--void);
   color: var(--text);
-  font-family: 'Segoe UI', system-ui, sans-serif;
-  font-size: 14px;
+  font-family: Archivo, "Segoe UI", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
   min-height: 100vh;
+  padding: 20px clamp(14px, 3vw, 32px) 48px;
+  max-width: 1220px;
+  margin-inline: auto;
 }
 
-/* ── Layout ── */
-.topbar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 12px 20px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  position: sticky; top: 0; z-index: 100;
-}
-.logo { font-size: 17px; font-weight: 700; letter-spacing: -0.5px; flex-shrink: 0; }
-.logo span { color: var(--accent2); }
-.status-dot {
-  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
-  background: var(--red); transition: background .3s;
-}
-.status-dot.on { background: var(--green); }
-.device-name { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
-.mode-indicator {
-  display: none; align-items: center; gap: 5px;
-  background: rgba(124,92,191,.2); border: 1px solid rgba(124,92,191,.4);
-  border-radius: 20px; padding: 2px 10px;
-  font-size: 11px; font-weight: 600; color: var(--accent2);
-}
-.mode-indicator.visible { display: flex; }
-.mode-indicator .pulse-dot {
-  width: 6px; height: 6px; border-radius: 50%; background: var(--accent2);
-  animation: blink 1.4s ease-in-out infinite;
-}
-@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.25} }
-.spacer { flex: 1; }
+.mono { font-family: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace; }
 
-.main { padding: 20px; display: grid; gap: 16px; max-width: 900px; margin: 0 auto; }
+h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 
-/* ── Cards ── */
+/* ── Status rail ─────────────────────────────────────────────────────────── */
+
+.rail {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 22px;
+}
+
+.wordmark {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin-right: 2px;
+}
+.wordmark span { color: var(--accent); transition: color .4s var(--ease); }
+
+.beacon {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+  box-shadow: 0 0 0 0 transparent;
+  transition: background .3s, box-shadow .3s;
+  flex: none;
+}
+.beacon.live {
+  background: var(--accent);
+  box-shadow: 0 0 10px 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.device-line { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.device-line b { font-weight: 600; font-size: 14px; }
+.device-line small { color: var(--faint); font-size: 11.5px; letter-spacing: .04em; }
+
+.rail-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+input[type="text"] {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 7px 11px;
+  font: inherit;
+  font-size: 13px;
+  width: 180px;
+}
+input[type="text"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  padding: 7px 14px;
+  cursor: pointer;
+  transition: border-color .18s, background .18s, color .18s;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .38; cursor: not-allowed; }
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0B0D10;
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+
+button.power { padding: 7px 16px; }
+button.power.off { color: var(--dim); }
+
+/* ── Hero: the strip ─────────────────────────────────────────────────────── */
+
+.stage {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px clamp(16px, 3vw, 28px) 24px;
+  margin-bottom: 22px;
+}
+
+/* A drawn stand-in for the physical strip: discrete R/G/B emitters in a
+   channel, the way the real one looks close up. Each emitter's opacity is its
+   channel's level, so mixing reads the way the hardware actually mixes. */
+.strip {
+  position: relative;
+  height: 76px;
+  border-radius: 8px;
+  background: linear-gradient(#0E1115, #070809);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  cursor: default;
+  margin-bottom: 20px;
+}
+.strip::after {
+  /* the wash the strip throws on the ceiling */
+  content: "";
+  position: absolute;
+  inset: -40% -10% auto -10%;
+  height: 190%;
+  background: radial-gradient(60% 100% at 50% 100%, var(--live), transparent 72%);
+  opacity: .5;
+  filter: blur(22px);
+  pointer-events: none;
+  transition: opacity .35s var(--ease);
+}
+.strip.dark::after { opacity: 0; }
+
+.emitters { display: flex; gap: 10px; z-index: 1; padding: 0 12px; flex-wrap: nowrap; overflow: hidden; }
+.emitter {
+  width: 9px; height: 9px;
+  border-radius: 50%;
+  background: var(--c);
+  opacity: var(--lvl, 1);
+  box-shadow: 0 0 7px 1px color-mix(in srgb, var(--c) 70%, transparent);
+  transition: opacity .18s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .emitter, .strip::after { transition: none; }
+}
+
+/* ── Controls ────────────────────────────────────────────────────────────── */
+
+.controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: clamp(18px, 3vw, 34px); }
+@media (max-width: 720px) { .controls { grid-template-columns: 1fr; } }
+
+.field-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-bottom: 7px;
+}
+.field-label .val { color: var(--dim); font-size: 12px; letter-spacing: .02em; }
+
+.swatch-row { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
+.swatch-big {
+  width: 54px; height: 54px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--live);
+  padding: 0;
+  overflow: hidden;
+  position: relative;
+  flex: none;
+  cursor: pointer;
+}
+.swatch-big input { position: absolute; inset: -20%; width: 140%; height: 140%; border: 0; padding: 0; cursor: pointer; background: none; }
+.hexbox { flex: 1; min-width: 0; }
+.hexbox input { width: 100%; text-transform: uppercase; letter-spacing: .06em; }
+
+.channels { display: flex; flex-direction: column; gap: 11px; margin-bottom: 16px; }
+.chan { display: grid; grid-template-columns: 16px 1fr 40px; align-items: center; gap: 10px; }
+.chan .tag { font-size: 11px; font-weight: 700; color: var(--c); }
+.chan .num { font-size: 12px; color: var(--dim); text-align: right; }
+
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: var(--track, var(--line));
+}
+input[type="range"]::-moz-range-track {
+  height: 4px; border-radius: 2px;
+  background: var(--track, var(--line));
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px; height: 15px; border-radius: 50%;
+  background: var(--text);
+  border: 3px solid var(--void);
+  margin-top: -5.5px;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px; height: 15px; border-radius: 50%;
+  background: var(--text); border: 3px solid var(--void);
+}
+input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+.presets { display: flex; gap: 7px; flex-wrap: wrap; }
+.preset {
+  width: 26px; height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  padding: 0;
+  cursor: pointer;
+}
+.preset:hover { transform: translateY(-1px); }
+
+.levels { display: flex; flex-direction: column; gap: 16px; }
+
+/* ── Panels ──────────────────────────────────────────────────────────────── */
+
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+
 .card {
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 18px;
 }
-.card-title {
-  font-size: 11px; font-weight: 600; letter-spacing: 1px;
-  text-transform: uppercase; color: var(--muted);
+.card + .card { margin-top: 18px; }
+
+.card-head {
+  display: flex; align-items: baseline; gap: 10px;
   margin-bottom: 14px;
 }
+.card-head h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.card-head .note { font-size: 11.5px; color: var(--faint); margin-left: auto; }
 
-/* ── Buttons ── */
-button {
-  display: inline-flex; align-items: center; justify-content: center;
-  gap: 6px; cursor: pointer; border: none; outline: none;
-  border-radius: 8px; font-size: 13px; font-weight: 500;
-  transition: all .15s; padding: 8px 16px;
-  font-family: inherit;
-}
-.btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:hover { background: var(--accent2); }
-.btn-ghost {
-  background: transparent; color: var(--muted);
-  border: 1px solid var(--border);
-}
-.btn-ghost:hover { color: var(--text); border-color: var(--accent); }
-.btn-danger { background: #3a1a1a; color: var(--red); border: 1px solid #5a2a2a; }
-.btn-danger:hover { background: #5a2020; }
-.btn-sm { padding: 5px 11px; font-size: 12px; }
-.btn-icon {
-  background: var(--surface); border: 1px solid var(--border);
-  color: var(--muted); padding: 7px; border-radius: 8px; line-height: 1;
-}
-.btn-icon:hover { color: var(--text); border-color: var(--accent); }
-.btn-on  { background: #1a3a1a; color: var(--green); border: 1px solid #2a5a2a; }
-.btn-on:hover  { background: #1f4a1f; }
-.btn-off { background: #3a1a1a; color: var(--red); border: 1px solid #5a2a2a; }
-.btn-off:hover { background: #5a2020; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 9px; }
 
-/* Disabled state when not connected */
-body.disconnected .needs-conn { opacity: .4; pointer-events: none; user-select: none; }
+.tile {
+  display: flex; flex-direction: column; gap: 3px;
+  align-items: flex-start; text-align: left;
+  padding: 11px 12px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  min-height: 62px;
+  justify-content: center;
+}
+.tile b { font-weight: 600; font-size: 13.5px; line-height: 1.2; }
+.tile em { font-style: normal; font-size: 10.5px; color: var(--faint); line-height: 1.3; }
+.tile .op { font-size: 10px; color: var(--faint); letter-spacing: .06em; }
+.tile.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+}
+.tile.on b { color: var(--accent); }
+.tile[disabled] em { color: #6E5A46; }
 
-/* ── Connect panel ── */
-.connect-row {
-  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-}
-.connect-row input {
-  flex: 1; min-width: 180px;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 8px; color: var(--text); padding: 8px 12px;
-  font-size: 13px; font-family: 'Consolas', monospace;
-  outline: none; transition: border-color .15s;
-}
-.connect-row input:focus { border-color: var(--accent); }
-.scan-results {
-  display: none; margin-top: 10px;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 8px; overflow: hidden;
-}
-.scan-item {
-  padding: 10px 14px; cursor: pointer; display: flex;
-  align-items: center; gap: 10px; border-bottom: 1px solid var(--border);
-  transition: background .1s;
-}
-.scan-item:last-child { border-bottom: none; }
-.scan-item:hover { background: var(--card); }
-.scan-item .mac { font-family: monospace; font-size: 12px; color: var(--muted); margin-left: auto; }
-
-/* ── Color + Quick controls ── */
-.controls-grid {
-  display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start;
-}
-.color-block { display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.color-preview {
-  width: 72px; height: 72px; border-radius: 12px;
-  border: 2px solid var(--border); cursor: pointer;
-  transition: border-color .2s, transform .1s;
-}
-.color-preview:hover { border-color: var(--accent); transform: scale(1.04); }
-input[type="color"] { position: absolute; opacity: 0; width: 0; height: 0; }
-.color-hex { font-family: monospace; font-size: 11px; color: var(--muted); text-align: center; }
-.power-row { display: flex; gap: 10px; margin-bottom: 16px; }
-
-/* ── Sliders ── */
-.sliders { display: flex; flex-direction: column; gap: 14px; }
-.slider-row { display: flex; flex-direction: column; gap: 6px; }
-.slider-label {
-  display: flex; justify-content: space-between;
-  font-size: 12px; color: var(--muted);
-}
-.slider-label span { color: var(--text); font-weight: 600; }
-input[type="range"] {
-  width: 100%; height: 4px; appearance: none;
-  background: var(--border); border-radius: 4px; outline: none; cursor: pointer;
-}
-input[type="range"]::-webkit-slider-thumb {
-  appearance: none; width: 16px; height: 16px;
-  border-radius: 50%; background: var(--accent); cursor: pointer;
-  border: 2px solid var(--bg); transition: background .15s;
-}
-input[type="range"]::-webkit-slider-thumb:hover { background: var(--accent2); }
-
-/* ── Tabs ── */
-.tabs { display: flex; gap: 2px; margin-bottom: 16px; flex-wrap: wrap; }
-.tab {
-  padding: 7px 14px; border-radius: 8px; cursor: pointer;
-  font-size: 12px; font-weight: 500; color: var(--muted);
-  transition: all .15s; background: none; border: none; font-family: inherit;
-}
-.tab:hover { color: var(--text); }
-.tab.active { background: var(--surface); color: var(--text); }
-.tab-panel { display: none; }
-.tab-panel.active { display: block; }
-
-/* ── Mode grid ── */
-.mode-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 8px;
-}
-.mode-btn {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 10px; padding: 10px 6px; cursor: pointer;
-  text-align: center; transition: all .15s;
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
-  font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: 0.3px;
-}
-.mode-btn .icon { font-size: 19px; line-height: 1.2; }
-.mode-btn:hover { border-color: var(--accent); color: var(--text); background: #1a1a22; }
-.mode-btn.active {
-  border-color: var(--accent2); background: #1e1030;
-  color: var(--accent2);
-  box-shadow: 0 0 0 2px var(--accent) inset, 0 0 14px rgba(176,111,227,.25);
-}
-
-/* ── Mode params panel ── */
-.mode-params {
+.params {
   margin-top: 14px;
-  background: rgba(124,92,191,.07);
-  border: 1px solid rgba(124,92,191,.3);
-  border-radius: 10px; padding: 14px 16px;
-  animation: fadeIn .18s ease;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: none;
 }
-@keyframes fadeIn { from { opacity:0; transform:translateY(-4px) } to { opacity:1; transform:none } }
-.params-header {
-  display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
-  flex-wrap: wrap;
-}
-.params-title { font-size: 13px; font-weight: 700; color: var(--accent2); flex: 1; }
-.params-actions { display: flex; gap: 8px; }
-.params-sliders {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
-}
-.params-empty { font-size: 12px; color: var(--muted); padding: 4px 0; }
-@media (max-width: 520px) { .params-sliders { grid-template-columns: 1fr; } }
+.params.show { display: block; }
+.params .prow { margin-bottom: 12px; }
 
-/* ── Scene grid ── */
-.scene-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px;
+.scene-list { display: flex; flex-direction: column; gap: 7px; }
+.scene {
+  display: flex; align-items: center; gap: 11px;
+  padding: 9px 12px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  text-align: left;
+  width: 100%;
 }
-.scene-btn {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 10px; padding: 12px 8px; cursor: pointer;
-  text-align: center; transition: all .15s; font-size: 12px; color: var(--muted);
-}
-.scene-btn .icon { font-size: 22px; display: block; margin-bottom: 4px; }
-.scene-btn:hover { border-color: var(--accent); color: var(--text); }
+.scene .dot { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid rgba(255,255,255,.14); }
+.scene b { font-weight: 600; font-size: 13.5px; }
+.scene small { color: var(--faint); font-size: 11px; margin-left: auto; }
 
-/* ── Sequence builder ── */
-.seq-steps { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-.seq-step {
-  display: grid; gap: 8px; align-items: center;
-  grid-template-columns: 24px 34px auto 1fr auto;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 8px; padding: 8px 10px;
-}
-.seq-step input[type="color"] {
-  position: static; opacity: 1; width: 28px; height: 28px;
-  border-radius: 6px; padding: 2px; border: 2px solid var(--border);
-  cursor: pointer; background: none;
-}
-.seq-step input[type="number"] {
-  width: 100%; background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; color: var(--text); padding: 4px 6px; font-size: 12px; outline: none;
-}
-.seq-step input[type="number"]:focus { border-color: var(--accent); }
-.seq-step select {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; color: var(--text); padding: 4px 6px;
-  font-size: 12px; outline: none; cursor: pointer;
-}
-.step-num {
-  width: 20px; height: 20px; border-radius: 50%; background: var(--border);
-  color: var(--muted); font-size: 10px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-}
-.seq-actions { display: flex; gap: 8px; }
+.empty { color: var(--faint); font-size: 13px; padding: 6px 0; }
 
-/* ── AppWatch rules ── */
-.rule-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-.rule-row {
-  display: grid; grid-template-columns: 1fr 34px auto;
-  gap: 8px; align-items: center;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 8px; padding: 8px 10px;
+details.advanced { margin-top: 18px; }
+details.advanced summary {
+  cursor: pointer; color: var(--faint); font-size: 12px;
+  letter-spacing: .06em; text-transform: uppercase;
+  list-style: none;
 }
-.rule-row input[type="text"] {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; color: var(--text); padding: 5px 8px;
-  font-size: 12px; font-family: 'Consolas', monospace;
-  outline: none; width: 100%;
-}
-.rule-row input[type="text"]:focus { border-color: var(--accent); }
-.rule-row input[type="color"] {
-  position: static; opacity: 1; width: 28px; height: 28px;
-  border-radius: 6px; padding: 2px; border: 2px solid var(--border);
-  cursor: pointer; background: none;
-}
+details.advanced summary::-webkit-details-marker { display: none; }
+details.advanced summary::before { content: "▸ "; }
+details.advanced[open] summary::before { content: "▾ "; }
+.raw-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.raw-row input { flex: 1; min-width: 240px; width: auto; }
 
-/* ── Status bar ── */
-.status-bar {
-  display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
-  font-size: 12px; font-family: 'Consolas', monospace; color: var(--muted);
-}
-.status-bar .val { color: var(--text); }
-.pill {
-  padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600;
-}
-.pill-on  { background: #1a3a1a; color: var(--green); }
-.pill-off { background: #3a1a1a; color: var(--red); }
+/* ── Toast ───────────────────────────────────────────────────────────────── */
 
-/* ── Toast ── */
 #toast {
-  position: fixed; bottom: 24px; right: 24px;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 10px; padding: 10px 16px; font-size: 13px; color: var(--text);
-  box-shadow: 0 8px 32px rgba(0,0,0,.5);
-  transform: translateY(80px); opacity: 0;
-  transition: all .25s; pointer-events: none; z-index: 200;
+  position: fixed;
+  left: 50%; bottom: 22px;
+  transform: translate(-50%, 20px);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 15px;
+  font-size: 13px;
+  max-width: min(560px, 92vw);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s, transform .2s var(--ease);
+  z-index: 50;
 }
-#toast.show { transform: translateY(0); opacity: 1; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.bad { border-left-color: var(--ch-r); }
 
-/* ── Spinner ── */
-.spin {
-  display: inline-block; width: 13px; height: 13px;
-  border: 2px solid var(--border); border-top-color: var(--accent);
-  border-radius: 50%; animation: spin .7s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-@media (max-width: 600px) {
-  .controls-grid { grid-template-columns: 1fr; }
-  .color-block { flex-direction: row; align-items: center; }
-}
+.disconnected .needs-device { opacity: .4; pointer-events: none; }
 </style>
 </head>
 <body class="disconnected">
 
-<!-- ── Top bar ── -->
-<div class="topbar">
-  <div class="logo">🌸 <span>Lotus</span> LED</div>
-  <div class="status-dot" id="statusDot"></div>
-  <div class="device-name" id="deviceName">Not connected</div>
-  <div class="mode-indicator" id="modeIndicator">
-    <span class="pulse-dot"></span>
-    <span id="modeIndicatorLabel"></span>
+<header class="rail">
+  <div class="beacon" id="beacon"></div>
+  <div class="wordmark">Lotus<span>·</span>LED</div>
+  <div class="device-line">
+    <b id="devName">No strip connected</b>
+    <small class="mono" id="devMeta">press Scan to find one</small>
   </div>
-  <div class="spacer"></div>
-  <button class="btn-icon btn-sm needs-conn" onclick="refreshStatus()" title="Refresh status" style="font-size:15px">⟳</button>
+  <div class="rail-actions">
+    <input type="text" id="macInput" placeholder="MAC or name — blank = nearest" spellcheck="false" aria-label="Device address">
+    <button id="scanBtn">Scan</button>
+    <button id="connectBtn" class="primary">Connect</button>
+    <button id="onBtn" class="power needs-device">On</button>
+    <button id="offBtn" class="power off needs-device">Off</button>
+  </div>
+</header>
+
+<section class="stage needs-device">
+  <div class="strip dark" id="strip" aria-hidden="true">
+    <div class="emitters" id="emitters"></div>
+  </div>
+
+  <div class="controls">
+    <div>
+      <div class="field-label"><span>Colour</span><span class="val mono" id="rgbReadout">0 · 0 · 0</span></div>
+      <div class="swatch-row">
+        <label class="swatch-big" id="swatch" title="Pick any colour">
+          <input type="color" id="picker" value="#ff641e" aria-label="Colour picker">
+        </label>
+        <div class="hexbox">
+          <input type="text" class="mono" id="hexInput" value="#FF641E" maxlength="7" spellcheck="false" aria-label="Hex colour">
+        </div>
+      </div>
+
+      <div class="channels" id="channels">
+        <div class="chan" style="--c: var(--ch-r)">
+          <span class="tag">R</span>
+          <input type="range" min="0" max="255" value="255" id="chR" aria-label="Red channel">
+          <span class="num mono" id="chRv">255</span>
+        </div>
+        <div class="chan" style="--c: var(--ch-g)">
+          <span class="tag">G</span>
+          <input type="range" min="0" max="255" value="100" id="chG" aria-label="Green channel">
+          <span class="num mono" id="chGv">100</span>
+        </div>
+        <div class="chan" style="--c: var(--ch-b)">
+          <span class="tag">B</span>
+          <input type="range" min="0" max="255" value="30" id="chB" aria-label="Blue channel">
+          <span class="num mono" id="chBv">30</span>
+        </div>
+      </div>
+
+      <div class="field-label"><span>Presets</span></div>
+      <div class="presets" id="presets"></div>
+    </div>
+
+    <div class="levels">
+      <div>
+        <div class="field-label"><span>Brightness</span><span class="val mono" id="brVal">80%</span></div>
+        <input type="range" min="0" max="100" value="80" id="brightness" aria-label="Brightness">
+      </div>
+      <div>
+        <div class="field-label"><span>Animation speed</span><span class="val mono" id="spVal">50%</span></div>
+        <input type="range" min="0" max="100" value="50" id="speed" aria-label="Animation speed">
+      </div>
+      <div>
+        <div class="field-label"><span>Running now</span></div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <b id="activeMode" style="font-size:14px;">Static colour</b>
+          <button id="stopBtn" style="margin-left:auto;">Stop</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="grid2">
+  <div>
+    <div class="card needs-device">
+      <div class="card-head">
+        <h2>Modes</h2>
+        <span class="note">computed on this PC</span>
+      </div>
+      <div class="tiles" id="softwareTiles"></div>
+      <div class="params" id="params">
+        <div class="field-label"><span id="paramsTitle">Settings</span></div>
+        <div id="paramRows"></div>
+        <button class="primary" id="applyParams">Restart with these</button>
+      </div>
+    </div>
+
+    <div class="card needs-device">
+      <div class="card-head">
+        <h2>Firmware animations</h2>
+        <span class="note">run on the strip, survive disconnection</span>
+      </div>
+      <div class="tiles" id="firmwareTiles"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card needs-device">
+      <div class="card-head"><h2>Scenes</h2></div>
+      <div class="scene-list" id="scenes"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Found strips</h2></div>
+      <div class="scene-list" id="scanResults"><div class="empty">Nothing scanned yet.</div></div>
+
+      <details class="advanced">
+        <summary>Raw frame</summary>
+        <div class="raw-row">
+          <input type="text" class="mono" id="rawInput" value="7E 05 03 95 03 FF FF 00 EF" spellcheck="false" aria-label="Raw 9-byte frame">
+          <button id="rawBtn" class="needs-device">Send</button>
+        </div>
+        <p style="color:var(--faint); font-size:11.5px; margin:10px 0 0;">
+          Nine hex bytes, <span class="mono">7E …&nbsp;EF</span>. Anything malformed is dropped by the
+          controller without a word, so check the frame if nothing happens.
+        </p>
+      </details>
+    </div>
+  </div>
 </div>
 
-<!-- ── Main ── -->
-<div class="main">
-
-  <!-- Connect -->
-  <div class="card">
-    <div class="card-title">Device</div>
-    <div class="connect-row">
-      <input type="text" id="macInput" placeholder="Auto-discover (leave empty)" spellcheck="false">
-      <button class="btn-primary" onclick="doConnect()" id="connectBtn">Connect</button>
-      <button class="btn-ghost" onclick="doScan()" id="scanBtn">Scan</button>
-      <button class="btn-danger btn-sm needs-conn" onclick="doDisconnect()">Disconnect</button>
-    </div>
-    <div class="scan-results" id="scanResults"></div>
-  </div>
-
-  <!-- Power + Color + Sliders -->
-  <div class="card needs-conn">
-    <div class="card-title">Control</div>
-    <div class="power-row">
-      <button class="btn-on" onclick="api('on')">⚡ ON</button>
-      <button class="btn-off" onclick="api('off')">⏻ OFF</button>
-    </div>
-    <div class="controls-grid">
-      <div class="color-block">
-        <div class="color-preview" id="colorPreview" style="background:#ff6420"
-             onclick="document.getElementById('colorPicker').click()" title="Click to pick color"></div>
-        <input type="color" id="colorPicker" value="#ff6420"
-               oninput="onColorInput(this.value)"
-               onchange="sendColor()">
-        <div class="color-hex" id="colorHex">#ff6420</div>
-      </div>
-      <div class="sliders">
-        <div class="slider-row">
-          <div class="slider-label">Brightness <span id="brightnessVal">80</span>%</div>
-          <input type="range" min="0" max="100" value="80" id="brightnessSlider"
-                 oninput="document.getElementById('brightnessVal').textContent=this.value"
-                 onchange="api('brightness',{level:+this.value});scheduleSave()">
-        </div>
-        <div class="slider-row">
-          <div class="slider-label">Speed <span id="speedVal">50</span>%</div>
-          <input type="range" min="0" max="100" value="50" id="speedSlider"
-                 oninput="document.getElementById('speedVal').textContent=this.value"
-                 onchange="api('speed',{level:+this.value});scheduleSave()">
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modes + Scenes tabs -->
-  <div class="card">
-    <div class="tabs">
-      <button class="tab active" onclick="switchTab('modes',this)">Modes</button>
-      <button class="tab" onclick="switchTab('scenes',this)">Scenes</button>
-      <button class="tab" onclick="switchTab('seq',this)">Sequence</button>
-      <button class="tab" onclick="switchTab('appwatch',this)">App Watch</button>
-    </div>
-
-    <!-- Modes -->
-    <div class="tab-panel active" id="tab-modes">
-      <div class="mode-grid" id="modeGrid"></div>
-      <div class="mode-params" id="modeParams" style="display:none">
-        <div class="params-header">
-          <div class="params-title" id="paramsTitle"></div>
-          <div class="params-actions">
-            <button class="btn-primary btn-sm needs-conn" onclick="launchWithParams()">▶ Launch</button>
-            <button class="btn-ghost btn-sm needs-conn" onclick="stopMode()">■ Stop</button>
-            <button class="btn-icon btn-sm" onclick="closeParams()" title="Close">✕</button>
-          </div>
-        </div>
-        <div class="params-sliders" id="paramsSliders"></div>
-      </div>
-    </div>
-
-    <!-- Scenes -->
-    <div class="tab-panel" id="tab-scenes">
-      <div class="scene-grid" id="sceneGrid"></div>
-    </div>
-
-    <!-- Sequence -->
-    <div class="tab-panel" id="tab-seq">
-      <div class="seq-steps" id="seqSteps"></div>
-      <div class="seq-actions">
-        <button class="btn-ghost btn-sm" onclick="addStep()">+ Step</button>
-        <button class="btn-primary btn-sm needs-conn" onclick="runSequence()">▶ Run</button>
-        <button class="btn-ghost btn-sm needs-conn" onclick="stopMode()">■ Stop</button>
-      </div>
-    </div>
-
-    <!-- AppWatch -->
-    <div class="tab-panel" id="tab-appwatch">
-      <div class="rule-list" id="ruleList"></div>
-      <div style="display:flex;gap:8px;margin-bottom:12px">
-        <button class="btn-ghost btn-sm" onclick="addRule()">+ Rule</button>
-        <button class="btn-primary btn-sm needs-conn" onclick="runAppWatch()">▶ Run</button>
-        <button class="btn-ghost btn-sm needs-conn" onclick="stopMode()">■ Stop</button>
-      </div>
-      <div style="font-size:11px;color:var(--muted)">
-        Matches foreground window process name (case-insensitive substring).<br>
-        e.g. "telegram", "discord", "spotify"
-      </div>
-    </div>
-  </div>
-
-  <!-- Status -->
-  <div class="card">
-    <div class="card-title">Status</div>
-    <div class="status-bar" id="statusBar"><span>Waiting...</span></div>
-  </div>
-
-</div>
-
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
-// ── Mode definitions ────────────────────────────────────────────────────────
-const MODES = [
-  {name:'static',        label:'Static',    icon:'■'},
-  {name:'pulse',         label:'Pulse',     icon:'◎'},
-  {name:'rainbow',       label:'Rainbow',   icon:'🌈'},
-  {name:'wave',          label:'Wave',      icon:'〜'},
-  {name:'fire',          label:'Fire',      icon:'🔥'},
-  {name:'meteor',        label:'Meteor',    icon:'☄'},
-  {name:'comet',         label:'Comet',     icon:'✦'},
-  {name:'sunrise',       label:'Sunrise',   icon:'🌅'},
-  {name:'sunset',        label:'Sunset',    icon:'🌇'},
-  {name:'cct',           label:'Daylight',  icon:'💡'},
-  {name:'sleep_timer',   label:'Sleep',     icon:'🌙'},
-  {name:'alarm',         label:'Alarm',     icon:'⏰'},
-  {name:'audio',         label:'Audio FFT', icon:'🎤'},
-  {name:'music',         label:'Music',     icon:'🎵'},
-  {name:'ambient',       label:'Ambilight', icon:'🖥'},
-  {name:'system',        label:'CPU/RAM',   icon:'💻'},
-  {name:'game',          label:'Game',      icon:'🎮'},
-  {name:'mic_hw',        label:'Mic HW',    icon:'🎙'},
-  {name:'fade_7_color',  label:'Fade 7',    icon:'🌊'},
-  {name:'strobe_7_color',label:'Strobe 7',  icon:'⚡'},
-  {name:'jump_7_color',  label:'Jump 7',    icon:'🎆'},
-];
+"use strict";
 
-const SCENES = [
-  {name:'movie',   label:'Movie',   icon:'🎬'},
-  {name:'party',   label:'Party',   icon:'🎉'},
-  {name:'romance', label:'Romance', icon:'❤️'},
-  {name:'relax',   label:'Relax',   icon:'🛋️'},
-  {name:'focus',   label:'Focus',   icon:'🎯'},
-  {name:'gaming',  label:'Gaming',  icon:'🕹️'},
-  {name:'chill',   label:'Chill',   icon:'🧊'},
-];
+const $ = (id) => document.getElementById(id);
 
-// Params definition per mode.
-// type 'range': min/max/step/default, optional unit string, optional fmt fn
-// type 'color': appears as a color picker labeled key
-const MODE_PARAMS = {
-  pulse:       [
-    {key:'period', label:'Period',      type:'range', min:.5,  max:20,    step:.5,  def:3,    unit:'s', fmt: v=>v.toFixed(1)+'s'},
-    {key:'fps',    label:'FPS',         type:'range', min:5,   max:30,    step:1,   def:20},
-  ],
-  rainbow:     [
-    {key:'period', label:'Cycle',       type:'range', min:1,   max:60,    step:1,   def:10,   unit:'s', fmt: v=>v+'s'},
-    {key:'fps',    label:'FPS',         type:'range', min:5,   max:30,    step:1,   def:20},
-  ],
-  wave:        [
-    {key:'period', label:'Cycle',       type:'range', min:1,   max:60,    step:1,   def:8,    unit:'s', fmt: v=>v+'s'},
-    {key:'fps',    label:'FPS',         type:'range', min:5,   max:30,    step:1,   def:20},
-  ],
-  fire:        [
-    {key:'fps',       label:'FPS',       type:'range', min:5,   max:30,    step:1,   def:15},
-    {key:'intensity', label:'Intensity', type:'range', min:.1,  max:2,     step:.1,  def:1, fmt: v=>(+v).toFixed(1)},
-  ],
-  meteor:      [
-    {key:'fps',    label:'FPS',         type:'range', min:5,   max:30,    step:1,   def:20},
-  ],
-  comet:       [
-    {key:'fps',    label:'FPS',         type:'range', min:5,   max:30,    step:1,   def:20},
-  ],
-  sunrise:     [
-    {key:'duration', label:'Duration',  type:'range', min:30,  max:3600,  step:30,  def:300,  fmt: v=>fmtDuration(v)},
-  ],
-  sunset:      [
-    {key:'duration', label:'Duration',  type:'range', min:30,  max:3600,  step:30,  def:300,  fmt: v=>fmtDuration(v)},
-  ],
-  sleep_timer: [
-    {key:'duration', label:'Duration',  type:'range', min:60,  max:7200,  step:60,  def:1800, fmt: v=>fmtDuration(v)},
-  ],
-  cct:         [
-    {key:'temp',  label:'Color Temp',   type:'range', min:1800,max:10000, step:100, def:4000, fmt: v=>v+'K'},
-    {key:'brightness', label:'Bright',  type:'range', min:0,   max:100,   step:1,   def:80,   fmt: v=>v+'%'},
-  ],
-  alarm:       [
-    {key:'count', label:'Flashes',      type:'range', min:1,   max:30,    step:1,   def:15},
-  ],
-  audio:       [
-    {key:'sensitivity', label:'Sensitivity', type:'range', min:.1, max:5, step:.1, def:1, fmt: v=>(+v).toFixed(1)},
-    {key:'fps',    label:'FPS',          type:'range', min:5,   max:30,    step:1,   def:25},
-  ],
-  music:       [
-    {key:'sensitivity', label:'Sensitivity', type:'range', min:.1, max:5, step:.1, def:1.2, fmt: v=>(+v).toFixed(1)},
-    {key:'fps',    label:'FPS',          type:'range', min:5,   max:30,    step:1,   def:30},
-  ],
-  ambient:     [
-    {key:'fps',    label:'FPS',          type:'range', min:1,   max:15,    step:1,   def:10},
-  ],
-  system:      [
-    {key:'fps',    label:'FPS',          type:'range', min:1,   max:10,    step:1,   def:2},
-  ],
-  mic_hw:      [
-    {key:'sensitivity', label:'Sensitivity', type:'range', min:0, max:255, step:5, def:200},
-  ],
-  fade_7_color:   [{key:'speed', label:'Speed', type:'range', min:0, max:100, step:1, def:50}],
-  strobe_7_color: [{key:'speed', label:'Speed', type:'range', min:0, max:100, step:1, def:50}],
-  jump_7_color:   [{key:'speed', label:'Speed', type:'range', min:0, max:100, step:1, def:50}],
+const state = {
+  connected: false,
+  color: { r: 255, g: 100, b: 30 },
+  brightness: 80,
+  speed: 50,
+  activeMode: null,
+  modes: [],
+  selected: null,
+  ws: null,
 };
 
-function fmtDuration(secs) {
-  if (secs < 60) return secs + 's';
-  const m = Math.floor(secs / 60), s = secs % 60;
-  return m + 'm' + (s ? s + 's' : '');
-}
-
-// ── State ───────────────────────────────────────────────────────────────────
-let connected = false;
-let activeMode = null;
-let pendingMode = null;   // mode whose params panel is open
-let seqSteps = [
-  {color:'#ff0000', dur:1.0, type:'color'},
-  {color:'#00ff00', dur:1.0, type:'color'},
+const PRESETS = [
+  [255, 255, 255], [255, 214, 170], [255, 147, 41], [255, 60, 30],
+  [226, 30, 90],   [150, 40, 220],  [40, 90, 255],  [0, 190, 210],
+  [40, 210, 120],  [190, 220, 40],
 ];
-let appRules = [
-  {process:'telegram', color:'#0088d4'},
-  {process:'discord',  color:'#7289da'},
-  {process:'spotify',  color:'#1db954'},
-];
-let savedModeParams = {};  // per-mode saved slider values
-let ws = null;
-let saveTimer = null;
 
-// ── Init ────────────────────────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => {
-  buildModeGrid();
-  buildSceneGrid();
-  renderSeqSteps();
-  renderRules();
-  connectWS();
-  loadState();
-});
+// ── Colour plumbing ────────────────────────────────────────────────────────
 
-// ── Persist state ────────────────────────────────────────────────────────────
-async function loadState() {
-  try {
-    const r = await fetch('/api/state');
-    if (!r.ok) return;
-    const s = await r.json();
+const clamp255 = (v) => Math.max(0, Math.min(255, Math.round(v)));
+const toHex = (r, g, b) =>
+  "#" + [r, g, b].map((v) => clamp255(v).toString(16).padStart(2, "0")).join("").toUpperCase();
 
-    if (s.color) {
-      document.getElementById('colorPicker').value = s.color;
-      onColorInput(s.color);
-    }
-    if (s.brightness != null) {
-      document.getElementById('brightnessSlider').value = s.brightness;
-      document.getElementById('brightnessVal').textContent = s.brightness;
-    }
-    if (s.speed != null) {
-      document.getElementById('speedSlider').value = s.speed;
-      document.getElementById('speedVal').textContent = s.speed;
-    }
-    if (Array.isArray(s.app_rules) && s.app_rules.length) {
-      appRules = s.app_rules;
-      renderRules();
-    }
-    if (Array.isArray(s.seq_steps) && s.seq_steps.length) {
-      seqSteps = s.seq_steps;
-      renderSeqSteps();
-    }
-    if (s.mode_params && typeof s.mode_params === 'object') {
-      savedModeParams = s.mode_params;
-    }
-  } catch(_) {}
+function fromHex(hex) {
+  const h = hex.trim().replace(/^#/, "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+  return {
+    r: parseInt(full.slice(0, 2), 16),
+    g: parseInt(full.slice(2, 4), 16),
+    b: parseInt(full.slice(4, 6), 16),
+  };
 }
 
-function scheduleSave() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(doSave, 800);
+/* The panel borrows the strip's colour, but a dark strip would leave the UI
+   without a readable accent — so lift the accent to a floor of luminance while
+   keeping the hue. */
+function deriveAccent({ r, g, b }) {
+  const max = Math.max(r, g, b);
+  if (max < 24) return "#7B8494";
+  const k = max < 150 ? 150 / max : 1;
+  return toHex(Math.min(255, r * k), Math.min(255, g * k), Math.min(255, b * k));
 }
 
-async function doSave() {
-  // Merge current params panel values into savedModeParams
-  if (pendingMode && MODE_PARAMS[pendingMode]) {
-    savedModeParams[pendingMode] = collectParams(pendingMode);
+function paint() {
+  const { r, g, b } = state.color;
+  const hex = toHex(r, g, b);
+  document.documentElement.style.setProperty("--live", hex);
+  document.documentElement.style.setProperty("--accent", deriveAccent(state.color));
+
+  $("hexInput").value = hex;
+  $("picker").value = hex.toLowerCase();
+  $("rgbReadout").textContent = `${r} · ${g} · ${b}`;
+
+  for (const [id, key] of [["chR", "r"], ["chG", "g"], ["chB", "b"]]) {
+    const el = $(id);
+    if (document.activeElement !== el) el.value = state.color[key];
+    $(id + "v").textContent = state.color[key];
+    el.style.setProperty("--track",
+      `linear-gradient(90deg, #000, ${toHex(key === "r" ? 255 : 0, key === "g" ? 255 : 0, key === "b" ? 255 : 0)})`);
   }
-  const body = {
-    color:       document.getElementById('colorPicker').value,
-    brightness:  +document.getElementById('brightnessSlider').value,
-    speed:       +document.getElementById('speedSlider').value,
-    app_rules:   appRules,
-    seq_steps:   seqSteps,
-    mode_params: savedModeParams,
-  };
+
+  $("strip").classList.toggle("dark", r + g + b < 12);
+  paintEmitters();
+}
+
+/* Emitters mirror the hardware: separate red, green and blue dies repeating
+   along the strip, each lit to its own channel's level. */
+function paintEmitters() {
+  const host = $("emitters");
+  const want = Math.max(9, Math.min(45, Math.floor(host.clientWidth / 19) * 3 || 27));
+  if (host.childElementCount !== want) {
+    host.replaceChildren();
+    const colors = ["var(--ch-r)", "var(--ch-g)", "var(--ch-b)"];
+    for (let i = 0; i < want; i++) {
+      const d = document.createElement("i");
+      d.className = "emitter";
+      d.style.setProperty("--c", colors[i % 3]);
+      host.appendChild(d);
+    }
+  }
+  const levels = [state.color.r, state.color.g, state.color.b].map((v) => (v / 255).toFixed(3));
+  [...host.children].forEach((d, i) => d.style.setProperty("--lvl", levels[i % 3]));
+}
+
+// ── Transport ──────────────────────────────────────────────────────────────
+
+let toastTimer = null;
+function toast(message, bad = false) {
+  const el = $("toast");
+  el.textContent = message;
+  el.classList.toggle("bad", bad);
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), bad ? 5200 : 2600);
+}
+
+async function api(path, body) {
   try {
-    await fetch('/api/state', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
+    const res = await fetch("/api/" + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch(_) {}
+    const data = await res.json();
+    if (data && data.ok === false) {
+      toast(data.error || "Something went wrong", true);
+      return null;
+    }
+    return data;
+  } catch (e) {
+    toast(e.message, true);
+    return null;
+  }
 }
 
-// ── WebSocket ───────────────────────────────────────────────────────────────
-function connectWS() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onmessage = e => {
-    try {
-      const msg = JSON.parse(e.data);
-      if (msg.type === 'status')       updateStatus(msg.data);
-      if (msg.type === 'connected')    onConnected(msg.data);
-      if (msg.type === 'disconnected') onDisconnected();
-      if (msg.type === 'error')        { toast(msg.data.message, true); setActiveMode(null); }
-    } catch(_) {}
+/* Colour and slider drags fire far faster than the strip's 20 packets/second.
+   Coalesce to the latest value instead of queueing every intermediate one. */
+function throttle(fn, ms) {
+  let last = 0, pending = null, timer = null;
+  return (...args) => {
+    const now = Date.now();
+    const wait = ms - (now - last);
+    pending = args;
+    if (wait <= 0) {
+      last = now;
+      fn(...pending);
+      pending = null;
+    } else if (!timer) {
+      timer = setTimeout(() => {
+        timer = null;
+        last = Date.now();
+        if (pending) { fn(...pending); pending = null; }
+      }, wait);
+    }
   };
-  ws.onclose = () => setTimeout(connectWS, 2000);
 }
 
-// ── Connection ──────────────────────────────────────────────────────────────
-async function doConnect() {
-  const mac = document.getElementById('macInput').value.trim();
-  const btn = document.getElementById('connectBtn');
-  btn.innerHTML = '<span class="spin"></span>';
-  btn.disabled = true;
-  try {
-    const r = await fetch('/api/connect', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({mac})
-    });
-    const j = await r.json();
-    if (j.ok) { onConnected(j.mac); toast('Connected: ' + j.mac); }
-    else toast('Failed: ' + (j.error || 'unknown error'), true);
-  } catch(e) { toast(e.message, true); }
-  finally { btn.textContent = 'Connect'; btn.disabled = false; }
+const sendColor = throttle((c) => api("color", c), 70);
+const sendBrightness = throttle((level) => api("brightness", { level }), 70);
+const sendSpeed = throttle((level) => api("speed", { level }), 70);
+
+// ── Connection state ───────────────────────────────────────────────────────
+
+function setConnected(on, info = {}) {
+  state.connected = on;
+  document.body.classList.toggle("disconnected", !on);
+  $("beacon").classList.toggle("live", on);
+  $("connectBtn").textContent = on ? "Disconnect" : "Connect";
+  $("devName").textContent = on ? (info.name || "Strip") : "No strip connected";
+  $("devMeta").textContent = on
+    ? [info.mac, info.firmware].filter(Boolean).join("  ·  ")
+    : "press Scan to find one";
 }
 
-async function doDisconnect() {
-  await fetch('/api/disconnect', {method:'POST'}).catch(()=>{});
-  onDisconnected();
+function setActive(name) {
+  state.activeMode = name;
+  $("activeMode").textContent = name ? prettify(name) : "Static colour";
+  for (const tile of document.querySelectorAll(".tile")) {
+    tile.classList.toggle("on", tile.dataset.mode === name);
+  }
 }
 
-async function doScan() {
-  const btn = document.getElementById('scanBtn');
-  const res = document.getElementById('scanResults');
-  btn.innerHTML = '<span class="spin"></span>';
-  btn.disabled = true;
-  res.style.display = 'block';
-  res.innerHTML = '<div class="scan-item" style="color:var(--muted)">Scanning…</div>';
-  try {
-    const r = await fetch('/api/scan');
-    const j = await r.json();
-    res.innerHTML = '';
-    if (!j.devices?.length) {
-      res.innerHTML = '<div class="scan-item" style="color:var(--muted)">No devices found</div>';
-    } else {
-      for (const d of j.devices) {
-        const el = document.createElement('div');
-        el.className = 'scan-item';
-        el.innerHTML = `<span>${escHtml(d.name||'(unknown)')}</span><span class="mac">${escHtml(d.address)}</span>`;
-        el.onclick = () => {
-          document.getElementById('macInput').value = d.address;
-          res.style.display = 'none';
-        };
-        res.appendChild(el);
+const prettify = (s) =>
+  s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+function connectWs() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  state.ws = ws;
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    switch (msg.type) {
+      case "connected":
+        setConnected(true, msg.data);
+        loadCatalog();
+        break;
+      case "disconnected":
+        setConnected(false);
+        setActive(null);
+        break;
+      case "state": {
+        const s = msg.data;
+        state.color = { r: s.r, g: s.g, b: s.b };
+        state.brightness = s.brightness;
+        if (document.activeElement !== $("brightness")) $("brightness").value = s.brightness;
+        $("brVal").textContent = s.brightness + "%";
+        if (document.activeElement !== $("speed")) $("speed").value = s.speed;
+        $("spVal").textContent = s.speed + "%";
+        paint();
+        break;
       }
+      case "mode":
+        setActive(msg.data.name);
+        break;
+      case "error":
+        toast(msg.data.message, true);
+        setActive(null);
+        break;
     }
-  } catch(e) { res.innerHTML = '<div class="scan-item" style="color:var(--red)">' + escHtml(e.message) + '</div>'; }
-  finally { btn.textContent = 'Scan'; btn.disabled = false; }
+  };
+  ws.onclose = () => setTimeout(connectWs, 1500);
 }
 
-function onConnected(mac) {
-  connected = true;
-  document.body.classList.remove('disconnected');
-  document.getElementById('statusDot').classList.add('on');
-  document.getElementById('deviceName').textContent = mac || 'Connected';
-}
-function onDisconnected() {
-  connected = false;
-  document.body.classList.add('disconnected');
-  document.getElementById('statusDot').classList.remove('on');
-  document.getElementById('deviceName').textContent = 'Not connected';
-  setActiveMode(null);
+// ── Catalog ────────────────────────────────────────────────────────────────
+
+async function loadCatalog() {
+  const [modes, scenes] = await Promise.all([api("modes"), api("scenes")]);
+  if (modes) {
+    state.modes = modes.modes;
+    renderTiles();
+  }
+  if (scenes) renderScenes(scenes.scenes);
 }
 
-// ── API calls ───────────────────────────────────────────────────────────────
-async function api(endpoint, body = null) {
-  try {
-    const r = await fetch('/api/' + endpoint, {
-      method: 'POST',
-      headers: body ? {'Content-Type':'application/json'} : {},
-      body:    body ? JSON.stringify(body) : null,
-    });
-    const j = await r.json();
-    if (!j.ok) toast(j.error || 'Error', true);
-    return j;
-  } catch(e) { toast(e.message, true); }
-}
+function renderTiles() {
+  const software = $("softwareTiles");
+  const firmware = $("firmwareTiles");
+  software.replaceChildren();
+  firmware.replaceChildren();
 
-// ── Color ───────────────────────────────────────────────────────────────────
-function onColorInput(hex) {
-  document.getElementById('colorPreview').style.background = hex;
-  document.getElementById('colorHex').textContent = hex;
-}
-async function sendColor() {
-  const hex = document.getElementById('colorPicker').value;
-  const r = parseInt(hex.slice(1,3),16);
-  const g = parseInt(hex.slice(3,5),16);
-  const b = parseInt(hex.slice(5,7),16);
-  await api('color', {r, g, b});
-  setActiveMode(null);
-  scheduleSave();
-}
-function setColorPicker(r, g, b) {
-  const hex = '#' + [r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
-  document.getElementById('colorPicker').value = hex;
-  document.getElementById('colorPreview').style.background = hex;
-  document.getElementById('colorHex').textContent = hex;
-}
+  for (const mode of state.modes) {
+    const tile = document.createElement("button");
+    tile.className = "tile";
+    tile.dataset.mode = mode.name;
+    tile.type = "button";
 
-// ── Status ───────────────────────────────────────────────────────────────────
-function updateStatus(s) {
-  const bar = document.getElementById('statusBar');
-  const pill = s.power ? '<span class="pill pill-on">ON</span>' : '<span class="pill pill-off">OFF</span>';
-  const rgb = `rgb(${s.r},${s.g},${s.b})`;
-  bar.innerHTML = `
-    ${pill}
-    <span>Mode: <span class="val">0x${s.mode.toString(16).toUpperCase().padStart(2,'0')}</span></span>
-    <span>Speed: <span class="val">${s.speed}</span></span>
-    <span>RGB: <span class="val">(${s.r}, ${s.g}, ${s.b})</span>
-      <span style="display:inline-block;width:12px;height:12px;border-radius:3px;
-                   background:${rgb};margin-left:5px;vertical-align:middle"></span>
-    </span>`;
-  if (s.power && !activeMode) setColorPicker(s.r, s.g, s.b);
-}
-async function refreshStatus() {
-  try {
-    const r = await fetch('/api/status');
-    const j = await r.json();
-    if (j.status) updateStatus(j.status);
-    else toast('No status (send a command first)', false);
-  } catch(e) { toast(e.message, true); }
-}
+    const title = document.createElement("b");
+    title.textContent = mode.label;
+    const sub = document.createElement("em");
 
-// ── Mode grid ────────────────────────────────────────────────────────────────
-function buildModeGrid() {
-  const grid = document.getElementById('modeGrid');
-  for (const m of MODES) {
-    const btn = document.createElement('div');
-    btn.className = 'mode-btn';
-    btn.id = 'mode-' + m.name;
-    btn.innerHTML = `<span class="icon">${m.icon}</span>${m.label}`;
-    btn.onclick = () => selectMode(m.name);
-    grid.appendChild(btn);
+    if (mode.available) {
+      sub.textContent = mode.description;
+      tile.onclick = () => selectMode(mode);
+    } else {
+      tile.disabled = true;
+      sub.textContent = mode.missing_feature
+        ? `not in this build (--features ${mode.missing_feature})`
+        : "unavailable";
+    }
+    tile.append(title, sub);
+
+    if (mode.kind === "firmware") {
+      const op = document.createElement("span");
+      op.className = "op mono";
+      op.textContent = "0x" + mode.opcode?.toString(16).toUpperCase().padStart(2, "0");
+      tile.appendChild(op);
+      firmware.appendChild(tile);
+    } else {
+      software.appendChild(tile);
+    }
+  }
+
+  if (!firmware.childElementCount) {
+    firmware.innerHTML = '<div class="empty">None reported.</div>';
   }
 }
 
-function selectMode(name) {
-  // Highlight the button
-  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-  const el = document.getElementById('mode-' + name);
-  if (el) el.classList.add('active');
-  pendingMode = name;
+function renderScenes(scenes) {
+  const host = $("scenes");
+  host.replaceChildren();
+  if (!scenes.length) {
+    host.innerHTML = '<div class="empty">No scenes in config.json.</div>';
+    return;
+  }
+  for (const scene of scenes) {
+    const btn = document.createElement("button");
+    btn.className = "scene";
+    btn.type = "button";
 
-  // Build params panel
-  const params = MODE_PARAMS[name] || [];
-  const panel  = document.getElementById('modeParams');
-  const title  = document.getElementById('paramsTitle');
-  const sliders = document.getElementById('paramsSliders');
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = scene.color ? toHex(...scene.color) : "var(--accent)";
 
-  const modeInfo = MODES.find(m => m.name === name);
-  title.textContent = (modeInfo?.icon || '') + ' ' + (modeInfo?.label || name);
+    const name = document.createElement("b");
+    name.textContent = prettify(scene.name);
 
-  sliders.innerHTML = '';
+    const mode = document.createElement("small");
+    mode.textContent = scene.mode || "static";
+
+    btn.append(dot, name, mode);
+    btn.onclick = async () => {
+      if (await api("scene", { name: scene.name })) toast(`Scene: ${prettify(scene.name)}`);
+    };
+    host.appendChild(btn);
+  }
+}
+
+// ── Mode launching ─────────────────────────────────────────────────────────
+
+function selectMode(mode) {
+  state.selected = mode;
+  const params = mode.params || [];
+  const box = $("params");
+
   if (!params.length) {
-    sliders.innerHTML = '<div class="params-empty" style="grid-column:1/-1">No adjustable parameters — click Launch to start.</div>';
-  } else {
-    const saved = savedModeParams[name] || {};
-    for (const p of params) {
-      const id = 'p_' + p.key;
-      const initVal = saved[p.key] != null ? saved[p.key] : p.def;
-      const dispVal = p.fmt ? p.fmt(initVal) : initVal;
-      sliders.innerHTML += `
-        <div class="slider-row">
-          <div class="slider-label">${p.label} <span id="${id}_lbl">${dispVal}</span></div>
-          <input type="range" id="${id}" min="${p.min}" max="${p.max}" step="${p.step}" value="${initVal}"
-                 oninput="document.getElementById('${id}_lbl').textContent = ${p.fmt ? `(${p.fmt.toString()})(+this.value)` : 'this.value'}">
-        </div>`;
-    }
+    box.classList.remove("show");
+    launch(mode.name, {});
+    return;
   }
 
-  panel.style.display = 'block';
+  $("paramsTitle").textContent = mode.label + " settings";
+  const rows = $("paramRows");
+  rows.replaceChildren();
 
-  // If not connected, just show the panel — Launch button is already disabled via .needs-conn
-  if (connected) {
-    // Launch immediately with defaults, user can relaunch after tweaking
-    doLaunchMode(name, collectParams(name));
-  }
-}
-
-function closeParams() {
-  document.getElementById('modeParams').style.display = 'none';
-  pendingMode = null;
-}
-
-function collectParams(name) {
-  const params = MODE_PARAMS[name] || [];
-  const out = {};
   for (const p of params) {
-    const el = document.getElementById('p_' + p.key);
-    if (el) out[p.key] = parseFloat(el.value);
+    const row = document.createElement("div");
+    row.className = "prow";
+
+    const label = document.createElement("div");
+    label.className = "field-label";
+    const name = document.createElement("span");
+    name.textContent = p.label;
+    const val = document.createElement("span");
+    val.className = "val mono";
+    label.append(name, val);
+
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = p.min;
+    input.max = p.max;
+    input.step = p.step;
+    input.value = p.default;
+    input.dataset.key = p.key;
+    input.setAttribute("aria-label", p.label);
+
+    const show = () => { val.textContent = input.value + (p.unit || ""); };
+    show();
+    input.oninput = show;
+
+    row.append(label, input);
+    rows.appendChild(row);
+  }
+
+  box.classList.add("show");
+  launch(mode.name, collectParams());
+}
+
+function collectParams() {
+  const out = {};
+  for (const input of $("paramRows").querySelectorAll("input[data-key]")) {
+    out[input.dataset.key] = parseFloat(input.value);
   }
   return out;
 }
 
-async function launchWithParams() {
-  if (!pendingMode) return;
-  const params = collectParams(pendingMode);
-  savedModeParams[pendingMode] = params;
-  scheduleSave();
-  await doLaunchMode(pendingMode, params);
-}
-
-async function doLaunchMode(name, extra = {}) {
-  setActiveMode(name);
-  await api('mode', {name, ...extra});
-}
-
-async function stopMode() {
-  setActiveMode(null);
-  await api('stop');
-}
-
-function setActiveMode(name) {
-  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-  if (name) {
-    const el = document.getElementById('mode-' + name);
-    if (el) el.classList.add('active');
-  }
-  activeMode = name;
-
-  // Topbar mode indicator
-  const ind = document.getElementById('modeIndicator');
-  const lbl = document.getElementById('modeIndicatorLabel');
-  if (name) {
-    const modeInfo = MODES.find(m => m.name === name);
-    lbl.textContent = modeInfo?.label || name;
-    ind.classList.add('visible');
-  } else {
-    ind.classList.remove('visible');
-    if (document.getElementById('modeParams').style.display !== 'none') {
-      closeParams();
-    }
+async function launch(name, params) {
+  if (await api("mode", { name, params })) {
+    setActive(name);
+    saveUi();
   }
 }
 
-// ── Scenes ───────────────────────────────────────────────────────────────────
-function buildSceneGrid() {
-  const grid = document.getElementById('sceneGrid');
-  for (const s of SCENES) {
-    const btn = document.createElement('div');
-    btn.className = 'scene-btn needs-conn';
-    btn.innerHTML = `<span class="icon">${s.icon}</span>${s.label}`;
-    btn.onclick = () => api('scene', {name: s.name});
-    grid.appendChild(btn);
+// ── UI persistence ─────────────────────────────────────────────────────────
+
+let saveTimer = null;
+function saveUi() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    api("state", {
+      color: state.color,
+      brightness: state.brightness,
+      speed: state.speed,
+      mac: $("macInput").value,
+    });
+  }, 700);
+}
+
+async function restoreUi() {
+  const saved = await api("state");
+  if (!saved) return;
+  if (saved.mac) $("macInput").value = saved.mac;
+  if (saved.color) { state.color = saved.color; paint(); }
+  if (typeof saved.brightness === "number") {
+    state.brightness = saved.brightness;
+    $("brightness").value = saved.brightness;
+    $("brVal").textContent = saved.brightness + "%";
+  }
+  if (typeof saved.speed === "number") {
+    state.speed = saved.speed;
+    $("speed").value = saved.speed;
+    $("spVal").textContent = saved.speed + "%";
   }
 }
 
-function switchTab(id, el) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-  el.classList.add('active');
-  document.getElementById('tab-' + id).classList.add('active');
+// ── Wiring ─────────────────────────────────────────────────────────────────
+
+function applyColor(rgb, push = true) {
+  state.color = rgb;
+  paint();
+  if (push) { sendColor(rgb); setActive(null); saveUi(); }
 }
 
-// ── Sequence ─────────────────────────────────────────────────────────────────
-function renderSeqSteps() {
-  const cont = document.getElementById('seqSteps');
-  cont.innerHTML = '';
-  seqSteps.forEach((step, i) => {
-    const el = document.createElement('div');
-    el.className = 'seq-step';
-    el.innerHTML = `
-      <div class="step-num">${i+1}</div>
-      <input type="color" value="${step.color}"
-             oninput="seqSteps[${i}].color=this.value">
-      <select onchange="seqSteps[${i}].type=this.value">
-        ${['color','off','on'].map(t=>`<option value="${t}"${step.type===t?' selected':''}>${t}</option>`).join('')}
-      </select>
-      <input type="number" value="${step.dur}" min="0.1" max="300" step="0.5"
-             oninput="seqSteps[${i}].dur=+this.value">
-      <button class="btn-icon btn-sm" onclick="removeStep(${i})">✕</button>`;
-    cont.appendChild(el);
-  });
+$("picker").oninput = (e) => {
+  const c = fromHex(e.target.value);
+  if (c) applyColor(c);
+};
+
+$("hexInput").onchange = (e) => {
+  const c = fromHex(e.target.value);
+  if (c) applyColor(c);
+  else { toast("That is not a hex colour — try #FF8800", true); paint(); }
+};
+
+for (const [id, key] of [["chR", "r"], ["chG", "g"], ["chB", "b"]]) {
+  $(id).oninput = (e) => {
+    applyColor({ ...state.color, [key]: parseInt(e.target.value, 10) });
+  };
 }
-function addStep() {
-  seqSteps.push({color:'#0040ff', dur:1.0, type:'color'});
-  renderSeqSteps();
-}
-function removeStep(i) {
-  seqSteps.splice(i, 1);
-  renderSeqSteps();
-}
-async function runSequence() {
-  scheduleSave();
-  const steps = seqSteps.map(s => ({
-    color:    s.type === 'color' ? hexToRgb(s.color) : null,
-    off:      s.type === 'off',
-    duration: s.dur,
+
+$("brightness").oninput = (e) => {
+  state.brightness = parseInt(e.target.value, 10);
+  $("brVal").textContent = state.brightness + "%";
+  sendBrightness(state.brightness);
+  saveUi();
+};
+
+$("speed").oninput = (e) => {
+  state.speed = parseInt(e.target.value, 10);
+  $("spVal").textContent = state.speed + "%";
+  sendSpeed(state.speed);
+  saveUi();
+};
+
+$("presets").replaceChildren(...PRESETS.map(([r, g, b]) => {
+  const btn = document.createElement("button");
+  btn.className = "preset";
+  btn.type = "button";
+  btn.style.background = toHex(r, g, b);
+  btn.title = toHex(r, g, b);
+  btn.setAttribute("aria-label", "Set colour " + toHex(r, g, b));
+  btn.onclick = () => applyColor({ r, g, b });
+  return btn;
+}));
+
+$("onBtn").onclick = () => api("on", {});
+$("offBtn").onclick = async () => { await api("off", {}); setActive(null); };
+$("stopBtn").onclick = async () => { await api("stop", {}); setActive(null); };
+$("applyParams").onclick = () => {
+  if (state.selected) launch(state.selected.name, collectParams());
+};
+
+$("connectBtn").onclick = async () => {
+  const btn = $("connectBtn");
+  if (state.connected) {
+    await api("disconnect", {});
+    setConnected(false);
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = "Connecting…";
+  const res = await api("connect", { mac: $("macInput").value.trim() });
+  btn.disabled = false;
+  btn.textContent = state.connected ? "Disconnect" : "Connect";
+  if (res) { toast("Connected to " + res.mac); saveUi(); }
+};
+
+$("scanBtn").onclick = async () => {
+  const btn = $("scanBtn");
+  const host = $("scanResults");
+  btn.disabled = true;
+  btn.textContent = "Scanning…";
+  host.innerHTML = '<div class="empty">Listening for strips…</div>';
+
+  const res = await api("scan");
+  btn.disabled = false;
+  btn.textContent = "Scan";
+
+  if (!res) { host.innerHTML = '<div class="empty">Scan failed.</div>'; return; }
+  if (!res.devices.length) {
+    host.innerHTML =
+      '<div class="empty">Nothing found. The strip accepts one connection at a time — ' +
+      'disconnect it from your phone and try again.</div>';
+    return;
+  }
+
+  host.replaceChildren(...res.devices.map((d) => {
+    const btn = document.createElement("button");
+    btn.className = "scene";
+    btn.type = "button";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = "var(--accent)";
+    const name = document.createElement("b");
+    name.textContent = d.name || "(unnamed)";
+    const meta = document.createElement("small");
+    meta.className = "mono";
+    meta.textContent = d.rssi != null ? `${d.address}  ${d.rssi} dBm` : d.address;
+    btn.append(dot, name, meta);
+    btn.onclick = () => { $("macInput").value = d.address; $("connectBtn").click(); };
+    return btn;
   }));
-  await api('mode', {name:'sequence', steps, loop: true});
-  setActiveMode(null);
-}
+};
 
-// ── App Watch ─────────────────────────────────────────────────────────────────
-function renderRules() {
-  const cont = document.getElementById('ruleList');
-  cont.innerHTML = '';
-  appRules.forEach((rule, i) => {
-    const el = document.createElement('div');
-    el.className = 'rule-row';
-    el.innerHTML = `
-      <input type="text" placeholder="process name (e.g. telegram)" value="${escHtml(rule.process)}"
-             oninput="appRules[${i}].process=this.value">
-      <input type="color" value="${rule.color}"
-             oninput="appRules[${i}].color=this.value">
-      <button class="btn-icon btn-sm" onclick="removeRule(${i})">✕</button>`;
-    cont.appendChild(el);
-  });
-}
-function addRule() {
-  appRules.push({process:'', color:'#8040ff'});
-  renderRules();
-}
-function removeRule(i) {
-  appRules.splice(i, 1);
-  renderRules();
-}
-async function runAppWatch() {
-  scheduleSave();
-  const rules = appRules.map(r => {
-    const [cr,cg,cb] = hexToRgb(r.color);
-    return {process: r.process, r:cr, g:cg, b:cb};
-  });
-  await api('mode', {name:'appwatch', rules});
-  setActiveMode(null);
-}
+$("rawBtn").onclick = async () => {
+  const bytes = $("rawInput").value.trim().split(/[\s,]+/).map((b) => parseInt(b, 16));
+  if (bytes.length !== 9 || bytes.some((b) => Number.isNaN(b) || b < 0 || b > 255)) {
+    toast("A frame is exactly nine hex bytes", true);
+    return;
+  }
+  if (await api("raw", { bytes })) toast("Frame sent");
+};
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-function hexToRgb(hex) {
-  return [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
-}
-function escHtml(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
+window.addEventListener("resize", paintEmitters);
 
-// ── Toast ────────────────────────────────────────────────────────────────────
-let toastTimer;
-function toast(msg, err = false) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.style.color = err ? 'var(--red)' : 'var(--green)';
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
-}
+// ── Start ──────────────────────────────────────────────────────────────────
+
+(async function start() {
+  paint();
+  await restoreUi();
+  connectWs();
+  const status = await api("status");
+  if (status && status.connected) {
+    setConnected(true, { name: status.name, mac: status.mac });
+    setActive(status.mode);
+    await loadCatalog();
+  }
+})();
 </script>
 </body>
 </html>

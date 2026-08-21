@@ -1,13 +1,19 @@
 [package]
 name        = "lotus_led"
-version     = "2.0.0"
+version     = "3.0.0"
 edition     = "2024"
-description = "BLE controller library for BLEDOM / Lotus Lantern LED strips"
+description = "BLE controller library for BLEDOM / ELK-BLEDOM / Lotus Lantern LED strips"
 license     = "MIT"
+repository  = "https://github.com/AlexMelanFromRingo/lotus-led"
+keywords    = ["ble", "bluetooth", "led", "bledom", "rgb"]
+categories  = ["hardware-support"]
 
 [lib]
 name = "lotus_led"
 path = "src/lib.rs"
+# rlib for Rust consumers; cdylib/staticlib so the C ABI in `src/ffi.rs` can be
+# linked from a desktop tray app or an Android app over JNI.
+crate-type = ["rlib", "cdylib", "staticlib"]
 
 [[bin]]
 name              = "led"
@@ -20,47 +26,63 @@ path              = "src/bin/led_app.rs"
 required-features = ["ble", "gui"]
 
 [dependencies]
-# async runtime
-tokio    = { version = "1",  features = ["rt-multi-thread", "time", "sync", "macros"] }
-futures  = "0.3"
+tokio   = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros", "signal"] }
+futures = "0.3"
 
-# BLE (feature-gated so the lib core builds without it)
 btleplug = { version = "0.11", optional = true }
 uuid     = "1"
 
-# config + serialization
 serde      = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# CLI
 clap = { version = "4", features = ["derive"] }
 
-# error handling
 anyhow    = "1"
 thiserror = "2"
 ctrlc     = { version = "3", features = ["termination"] }
+chrono    = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
-# optional: audio reactive mode
-cpal        = { version = "0.15", optional = true }
-# optional: screen capture (Ambilight)
-screenshots = { version = "0.8",  optional = true }
-# optional: system monitoring
-sysinfo     = { version = "0.33", optional = true }
+# Audio reactive: capture (cpal) + a real FFT (realfft wraps rustfft).
+cpal    = { version = "0.15", optional = true }
+realfft = { version = "3",    optional = true }
 
-# optional: GUI web server
-axum        = { version = "0.7",  features = ["ws"], optional = true }
-tower-http  = { version = "0.5",  features = ["cors", "set-header"], optional = true }
-tokio-tungstenite = { version = "0.21", optional = true }
+# Screen capture for ambilight
+screenshots = { version = "0.8", optional = true }
+
+# CPU/RAM monitoring and process detection
+sysinfo = { version = "0.33", optional = true }
+
+# GUI web server
+axum       = { version = "0.7", features = ["ws"], optional = true }
+tower-http = { version = "0.5", features = ["cors"], optional = true }
+
+# System tray (Windows/macOS/Linux)
+tray-icon = { version = "0.19", optional = true }
+winit     = { version = "0.30", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# True WASAPI loopback. cpal cannot capture render endpoints, so "system audio"
+# through cpal silently falls back to a microphone; this is the real thing.
+wasapi = { version = "0.15", optional = true }
 
 [features]
 default = ["ble"]
+
 ble     = ["dep:btleplug"]
-audio   = ["dep:cpal"]
+audio   = ["dep:cpal", "dep:realfft"]
 ambient = ["dep:screenshots"]
 system  = ["dep:sysinfo"]
-full    = ["ble", "audio", "ambient", "system"]
-gui     = ["ble", "dep:axum", "dep:tower-http", "dep:tokio-tungstenite"]
+# Windows-only genuine system-audio capture; no-op elsewhere.
+loopback = ["audio", "dep:wasapi"]
+gui     = ["ble", "dep:axum", "dep:tower-http"]
+tray    = ["gui", "dep:tray-icon", "dep:winit"]
+ffi      = ["ble"]
+
+full = ["ble", "audio", "ambient", "system", "loopback", "ffi"]
+# Everything a desktop build wants.
+app  = ["full", "gui", "tray"]
 
 [profile.release]
 opt-level = 3
 lto       = true
+strip     = true
