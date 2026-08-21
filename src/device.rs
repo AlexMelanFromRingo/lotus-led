@@ -297,12 +297,21 @@ impl BLEDOMDevice {
         match result {
             Ok(()) => Ok(()),
             Err(first) => {
-                self.reconnect().await.map_err(|e| {
-                    anyhow!("write failed ({first}) and reconnecting failed too: {e}")
-                })?;
+                if let Err(again) = self.reconnect().await {
+                    // btleplug surfaces platform errors as raw HRESULTs and the
+                    // like. Whatever the code, the situation is the same and the
+                    // fix is the same, so say that instead.
+                    return Err(anyhow!(
+                        "lost the connection to the strip and could not get it back \
+                         ({first}; {again}). These controllers drop the link at range — \
+                         move closer, or reconnect."
+                    ));
+                }
                 let out = self.write_once(packet).await;
                 *last = Instant::now();
-                out
+                out.map_err(|e| {
+                    anyhow!("reconnected but the strip still will not accept writes: {e}")
+                })
             }
         }
     }

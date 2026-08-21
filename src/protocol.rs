@@ -51,8 +51,7 @@ pub const FRAME_TAIL: u8 = 0xEF;
 ///
 /// Note the first seven entries are *static* colours, not animations: the
 /// firmware exposes them through the same mechanism.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum HWMode {
     StaticRed = 0x80,
@@ -229,6 +228,29 @@ impl HWMode {
 
     pub fn all_names() -> Vec<&'static str> {
         Self::ALL.iter().map(|m| m.name()).collect()
+    }
+}
+
+/// Serialised by canonical name, so `config.json` reads the way the CLI and the
+/// docs spell it. A derived impl would produce `strobe7_color` for
+/// `Strobe7Color`, which nothing else in the project uses.
+impl Serialize for HWMode {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
+/// Accepts the canonical name, any case or punctuation, and the legacy aliases
+/// — a config written against the old tables should still load.
+impl<'de> Deserialize<'de> for HWMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::from_name(&raw).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown animation '{raw}'. Valid names: {}",
+                Self::all_names().join(", ")
+            ))
+        })
     }
 }
 
@@ -715,6 +737,28 @@ mod tests {
         assert_eq!(HWMode::ALL.last().unwrap().code(), 0x9C);
         assert_eq!(HWMode::from_code(0x7F), None);
         assert_eq!(HWMode::from_code(0x9D), None);
+    }
+
+    /// config.json spells animations the way the CLI and docs do. A derived
+    /// serde impl would write `strobe7_color`, which nothing else accepts, so
+    /// a config round-trip would break on the names users actually type.
+    #[test]
+    fn modes_serialise_by_their_canonical_name() {
+        for mode in HWMode::ALL {
+            let json = serde_json::to_string(&mode).expect("serialize");
+            assert_eq!(json, format!("\"{}\"", mode.name()));
+            let back: HWMode = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(back, mode);
+        }
+    }
+
+    #[test]
+    fn deserialising_accepts_aliases_and_rejects_nonsense() {
+        assert_eq!(serde_json::from_str::<HWMode>("\"FADE_7_COLOR\"").unwrap(), HWMode::CrossFade7Color);
+        assert_eq!(serde_json::from_str::<HWMode>("\"strobe-7-color\"").unwrap(), HWMode::Strobe7Color);
+        let err = serde_json::from_str::<HWMode>("\"nope\"").unwrap_err().to_string();
+        assert!(err.contains("unknown animation"), "unhelpful error: {err}");
+        assert!(err.contains("strobe_7_color"), "should list the alternatives: {err}");
     }
 
     #[test]

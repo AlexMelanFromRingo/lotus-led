@@ -486,6 +486,31 @@ async fn device_of(state: &Shared) -> Option<Arc<BLEDOMDevice>> {
     state.lock().await.device.clone()
 }
 
+/// Report a failed command, and drop the device if the link is actually gone.
+///
+/// Leaving a dead device in place makes every later request fail one at a time;
+/// the page should learn once that it needs to reconnect.
+async fn command_failed(state: &Shared, error: anyhow::Error) -> axum::response::Response {
+    let message = error.to_string();
+    let dead = {
+        let s = state.lock().await;
+        match &s.device {
+            Some(d) => !d.is_connected().await,
+            None => false,
+        }
+    };
+    if dead {
+        let events = {
+            let mut s = state.lock().await;
+            stop_mode_locked(&mut s);
+            s.device = None;
+            s.events.clone()
+        };
+        let _ = events.send(WsEvent::Disconnected);
+    }
+    fail(message).into_response()
+}
+
 macro_rules! device_or_fail {
     ($state:expr) => {
         match device_of(&$state).await {
@@ -499,7 +524,7 @@ async fn api_on(State(state): State<Shared>) -> impl IntoResponse {
     let dev = device_or_fail!(state);
     match dev.power_on().await {
         Ok(()) => ok().into_response(),
-        Err(e) => fail(e.to_string()).into_response(),
+        Err(e) => command_failed(&state, e).await,
     }
 }
 
@@ -508,7 +533,7 @@ async fn api_off(State(state): State<Shared>) -> impl IntoResponse {
     let dev = device_or_fail!(state);
     match dev.power_off().await {
         Ok(()) => ok().into_response(),
-        Err(e) => fail(e.to_string()).into_response(),
+        Err(e) => command_failed(&state, e).await,
     }
 }
 
@@ -527,7 +552,7 @@ async fn api_color(State(state): State<Shared>, Json(req): Json<ColorReq>) -> im
             set_active_mode(&state, None).await;
             ok().into_response()
         }
-        Err(e) => fail(e.to_string()).into_response(),
+        Err(e) => command_failed(&state, e).await,
     }
 }
 
@@ -535,7 +560,7 @@ async fn api_brightness(State(state): State<Shared>, Json(req): Json<LevelReq>) 
     let dev = device_or_fail!(state);
     match dev.set_brightness(req.level).await {
         Ok(()) => ok().into_response(),
-        Err(e) => fail(e.to_string()).into_response(),
+        Err(e) => command_failed(&state, e).await,
     }
 }
 
@@ -543,7 +568,7 @@ async fn api_speed(State(state): State<Shared>, Json(req): Json<LevelReq>) -> im
     let dev = device_or_fail!(state);
     match dev.set_speed(req.level).await {
         Ok(()) => ok().into_response(),
-        Err(e) => fail(e.to_string()).into_response(),
+        Err(e) => command_failed(&state, e).await,
     }
 }
 
@@ -554,7 +579,7 @@ async fn api_raw(State(state): State<Shared>, Json(req): Json<RawReq>) -> impl I
     };
     match dev.send(Packet::raw(frame)).await {
         Ok(()) => ok().into_response(),
-        Err(e) => fail(e.to_string()).into_response(),
+        Err(e) => command_failed(&state, e).await,
     }
 }
 
