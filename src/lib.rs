@@ -50,6 +50,7 @@
 //! ```
 
 pub mod config;
+pub mod log;
 pub mod modes;
 pub mod protocol;
 

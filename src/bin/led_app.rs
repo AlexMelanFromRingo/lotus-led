@@ -232,19 +232,22 @@ fn router(state: Shared) -> Router {
 /// silently is impossible to diagnose, so failures land here as well as in the
 /// web UI.
 fn log_line(msg: &str) {
-    eprintln!("{msg}");
-    let path = std::env::current_exe()
+    lotus_led::log::write(msg);
+}
+
+/// Point the library's diagnostics at a file beside the binary.
+fn open_log() {
+    if let Some(path) = std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("led_app.log")));
-    if let Some(path) = path {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "{msg}");
-        }
+        .and_then(|p| p.parent().map(|d| d.join("led_app.log")))
+    {
+        lotus_led::log::set_log_file(path);
     }
 }
 
 fn main() {
+    open_log();
+
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {

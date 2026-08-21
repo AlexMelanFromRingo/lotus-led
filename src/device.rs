@@ -40,6 +40,25 @@ use crate::protocol::{
 pub const MAX_PACKETS_PER_SEC: u64 = 20;
 const MIN_INTERVAL_MS: u64 = 1000 / MAX_PACKETS_PER_SEC;
 
+/// Wait this long between reconnect attempts. Without it, a 20 fps mode turns
+/// an unplugged strip into twenty connection attempts a second.
+#[cfg(feature = "ble")]
+const RECONNECT_INTERVAL: Duration = Duration::from_millis(1500);
+
+/// Give up after this many attempts in a row. Retrying forever leaves a UI
+/// claiming to be connected to a strip that is switched off.
+#[cfg(feature = "ble")]
+const RECONNECT_ATTEMPTS: u32 = 4;
+
+/// What the user is told when the link is gone.
+///
+/// Deliberately free of platform error codes: `HRESULT(0x80000013)` tells them
+/// nothing they can act on, and the remedy is the same whatever the code. The
+/// underlying error still goes to the log.
+#[cfg(feature = "ble")]
+const LINK_LOST: &str = "The strip stopped responding. These controllers drop the \
+                         link at range — move closer, then connect again.";
+
 // ── Discovered device ─────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,7 +129,15 @@ pub struct BLEDOMDevice {
     state: std::sync::Mutex<ShadowState>,
     state_tx: broadcast::Sender<ShadowState>,
     last_send: tokio::sync::Mutex<Instant>,
-    last_reconnect: tokio::sync::Mutex<Instant>,
+    reconnect: tokio::sync::Mutex<ReconnectState>,
+}
+
+/// Tracks how the recovery attempts are going, so a strip that is simply off
+/// stops being retried and a strip that flickered does not lose its history.
+#[cfg(feature = "ble")]
+struct ReconnectState {
+    last_attempt: Instant,
+    consecutive_failures: u32,
 }
 
 #[cfg(feature = "ble")]
@@ -216,9 +243,11 @@ impl BLEDOMDevice {
             state: std::sync::Mutex::new(ShadowState::default()),
             state_tx,
             last_send: tokio::sync::Mutex::new(Instant::now()),
-            // Start in the past so a drop right after connecting can retry
-            // immediately instead of waiting out the cool-down.
-            last_reconnect: tokio::sync::Mutex::new(Instant::now() - Duration::from_secs(60)),
+            reconnect: tokio::sync::Mutex::new(ReconnectState {
+                // In the past, so a drop right after connecting retries at once.
+                last_attempt: Instant::now() - Duration::from_secs(60),
+                consecutive_failures: 0,
+            }),
         })
     }
 
@@ -278,11 +307,11 @@ impl BLEDOMDevice {
     ///
     /// The lock is held across the pacing sleep so concurrent callers queue up
     /// rather than all firing at once — a [`DeviceGroup`] broadcast relies on
-    /// this.
+    /// this. It also serialises recovery, so only one reconnect runs at a time.
     ///
-    /// A failed write triggers one reconnect-and-retry. These controllers drop
-    /// the link on their own at the edge of range, and a mode that has been
-    /// running for hours should recover from that rather than die.
+    /// A failed write triggers reconnect-and-retry. These controllers drop the
+    /// link on their own at the edge of range, and a mode that has been running
+    /// for hours should recover from that rather than die.
     pub async fn send(&self, packet: Packet) -> Result<()> {
         let mut last = self.last_send.lock().await;
         let min = Duration::from_millis(MIN_INTERVAL_MS);
@@ -291,27 +320,26 @@ impl BLEDOMDevice {
             tokio::time::sleep(min - elapsed).await;
         }
 
+        let first_error = match self.write_once(packet).await {
+            Ok(()) => {
+                *last = Instant::now();
+                self.reconnect.lock().await.consecutive_failures = 0;
+                return Ok(());
+            }
+            Err(e) => e,
+        };
+
+        self.recover(first_error).await?;
         let result = self.write_once(packet).await;
         *last = Instant::now();
-
         match result {
-            Ok(()) => Ok(()),
-            Err(first) => {
-                if let Err(again) = self.reconnect().await {
-                    // btleplug surfaces platform errors as raw HRESULTs and the
-                    // like. Whatever the code, the situation is the same and the
-                    // fix is the same, so say that instead.
-                    return Err(anyhow!(
-                        "lost the connection to the strip and could not get it back \
-                         ({first}; {again}). These controllers drop the link at range — \
-                         move closer, or reconnect."
-                    ));
-                }
-                let out = self.write_once(packet).await;
-                *last = Instant::now();
-                out.map_err(|e| {
-                    anyhow!("reconnected but the strip still will not accept writes: {e}")
-                })
+            Ok(()) => {
+                self.reconnect.lock().await.consecutive_failures = 0;
+                Ok(())
+            }
+            Err(e) => {
+                crate::log!("[ble] write failed again after reconnecting: {e}");
+                Err(anyhow!(LINK_LOST))
             }
         }
     }
@@ -323,27 +351,51 @@ impl BLEDOMDevice {
         Ok(())
     }
 
-    /// Re-establish the link after a drop, at most once every few seconds.
+    /// Try to get the link back, pacing attempts and giving up eventually.
     ///
-    /// The rate limit matters: without it, a strip that has been unplugged
-    /// turns every frame of a 20 fps mode into a full connection attempt.
-    async fn reconnect(&self) -> Result<()> {
-        {
-            let mut last = self.last_reconnect.lock().await;
-            if last.elapsed() < Duration::from_secs(3) {
-                return Err(anyhow!("still reconnecting"));
-            }
-            *last = Instant::now();
+    /// `cause` is logged rather than shown: platform BLE errors are opaque
+    /// codes, and every one of them means the same thing here.
+    async fn recover(&self, cause: anyhow::Error) -> Result<()> {
+        let mut state = self.reconnect.lock().await;
+
+        if state.consecutive_failures >= RECONNECT_ATTEMPTS {
+            return Err(anyhow!(LINK_LOST));
         }
 
-        eprintln!("[ble] link dropped — reconnecting to {}…", self.address());
+        let since = state.last_attempt.elapsed();
+        if since < RECONNECT_INTERVAL {
+            tokio::time::sleep(RECONNECT_INTERVAL - since).await;
+        }
+        state.last_attempt = Instant::now();
+
+        crate::log!(
+            "[ble] link to {} dropped ({cause}) — reconnecting, attempt {}/{RECONNECT_ATTEMPTS}",
+            self.address(),
+            state.consecutive_failures + 1,
+        );
+
+        match self.reconnect_once().await {
+            Ok(()) => {
+                state.consecutive_failures = 0;
+                crate::log!("[ble] reconnected.");
+                Ok(())
+            }
+            Err(e) => {
+                state.consecutive_failures += 1;
+                crate::log!("[ble] reconnect failed: {e}");
+                Err(anyhow!(LINK_LOST))
+            }
+        }
+    }
+
+    async fn reconnect_once(&self) -> Result<()> {
         self.peripheral.connect().await?;
         self.peripheral.discover_services().await?;
 
-        // Characteristics are described by UUID, so the cached descriptor
-        // stays valid across a reconnect; just confirm it is still there.
+        // Characteristics are described by UUID, so the cached descriptor stays
+        // valid across a reconnect; just confirm it is still there.
         if !self.peripheral.characteristics().contains(&self.write_char) {
-            return Err(anyhow!("FFF3 vanished after reconnect"));
+            return Err(anyhow!("FFF3 is missing after reconnect"));
         }
 
         // The strip forgets everything on a power cycle, so restore what we
@@ -362,7 +414,6 @@ impl BLEDOMDevice {
                 }
             }
         }
-        eprintln!("[ble] reconnected.");
         Ok(())
     }
 
@@ -543,6 +594,18 @@ mod tests {
 
         let s = ShadowState { known: true, power: true, ..Default::default() };
         assert!(s.to_string().contains("ON"), "got: {s}");
+    }
+
+    /// Platform BLE errors are opaque codes the user cannot act on, and every
+    /// one of them means the same thing here. The message must say what to do,
+    /// not what the OS called it.
+    #[cfg(feature = "ble")]
+    #[test]
+    fn the_link_lost_message_is_actionable_and_free_of_error_codes() {
+        assert!(!LINK_LOST.contains("HRESULT"));
+        assert!(!LINK_LOST.contains("code"));
+        assert!(!LINK_LOST.contains("Error {"));
+        assert!(LINK_LOST.contains("connect again"), "should say what to do: {LINK_LOST}");
     }
 
     #[cfg(feature = "ble")]
