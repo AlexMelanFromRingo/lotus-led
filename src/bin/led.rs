@@ -94,8 +94,10 @@ enum Commands {
         #[arg(long)]
         force: bool,
     },
-    /// Fix swapped colours by remapping driver pins (each value 1–3)
-    PinOrder { r: u8, g: u8, b: u8 },
+    /// Say what each driver pin is wired to: 1 red, 2 green, 3 blue, in pin
+    /// order. `1 2 3` is the factory wiring. Fixes strips whose colours come
+    /// out wrong.
+    PinOrder { pin1: u8, pin2: u8, pin3: u8 },
     /// Control the strip's own microphone — keeps working after we disconnect
     Mic {
         /// on | off
@@ -425,10 +427,14 @@ async fn main() -> Result<()> {
             device.set_cct(warm.min(100), cold.min(100)).await?;
         }
 
-        Commands::PinOrder { r, g, b } => {
-            device.set_pin_order(r, g, b).await?;
-            println!("Pin order set to R={r} G={g} B={b}.");
-            println!("Add \"pin_order\": [{r}, {g}, {b}] under \"device\" in config.json to keep it.");
+        Commands::PinOrder { pin1, pin2, pin3 } => {
+            device.set_pin_order(pin1, pin2, pin3).await?;
+            let name = |c: u8| match c { 1 => "red", 2 => "green", _ => "blue" };
+            println!(
+                "Pin order set: pin 1 {}, pin 2 {}, pin 3 {}.",
+                name(pin1), name(pin2), name(pin3),
+            );
+            println!("Add \"pin_order\": [{pin1}, {pin2}, {pin3}] under \"device\" in config.json to keep it.");
         }
 
         Commands::Mic { state, sensitivity, eq } => {

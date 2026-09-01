@@ -504,9 +504,10 @@ impl BLEDOMDevice {
         self.send(Packet::mic_eq(eq)).await
     }
 
-    /// Remap the driver pins when red and green come out swapped.
-    pub async fn set_pin_order(&self, r: u8, g: u8, b: u8) -> Result<()> {
-        self.send(Packet::pin_order(r, g, b)).await
+    /// Tell the strip what its driver pins are wired to: `1` red, `2` green,
+    /// `3` blue, in pin order. See [`Packet::pin_order`] for the direction.
+    pub async fn set_pin_order(&self, pin1: u8, pin2: u8, pin3: u8) -> Result<()> {
+        self.send(Packet::pin_order(pin1, pin2, pin3)).await
     }
 }
 

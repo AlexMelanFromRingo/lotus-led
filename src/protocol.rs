@@ -471,14 +471,22 @@ impl Packet {
 
     // ── Wiring ────────────────────────────────────────────────────────────────
 
-    /// Remap the R/G/B driver pins. `7E 06 81 <r> <g> <b> FF 00 EF`
+    /// Tell the controller what its driver pins are wired to.
+    /// `7E 06 81 <pin1> <pin2> <pin3> FF 00 EF`
     ///
-    /// Each argument is the physical channel (1, 2 or 3) that should drive that
-    /// colour; factory default is `(1, 2, 3)`. Use it when red and green come
-    /// out swapped.
-    pub fn pin_order(r: u8, g: u8, b: u8) -> Self {
+    /// Argument *n* is the colour pin *n* drives — `1` red, `2` green, `3`
+    /// blue — and the factory default is `(1, 2, 3)`. The controller keeps it
+    /// in flash, so it outlives both the program and the power.
+    ///
+    /// The direction is easy to invert: this says "pin 1 is red", not "red
+    /// comes out of pin 1". Both readings agree on the factory order and on
+    /// any swap of two colours, and disagree on the two rotations — so getting
+    /// it backwards looks correct until it meets a strip wired in a cycle.
+    /// `PinSequenceActivity` in the vendor app settles it: one indicator per
+    /// pin, stored as `rgbTypeInColumn[column] = colour`.
+    pub fn pin_order(pin1: u8, pin2: u8, pin3: u8) -> Self {
         Self([
-            FRAME_HEAD, 0x06, 0x81, r.clamp(1, 3), g.clamp(1, 3), b.clamp(1, 3),
+            FRAME_HEAD, 0x06, 0x81, pin1.clamp(1, 3), pin2.clamp(1, 3), pin3.clamp(1, 3),
             0xFF, 0x00, FRAME_TAIL,
         ])
     }
@@ -708,6 +716,9 @@ mod tests {
         assert_eq!(Packet::mic_sensitivity(60).bytes(), &[0x7E, 0x04, 0x06, 60, 0xFF, 0xFF, 0xFF, 0x00, 0xEF]);
         assert_eq!(Packet::mic_eq(MicEq::Disco).bytes(), &[0x7E, 0x05, 0x03, 0x83, 0x04, 0xFF, 0xFF, 0x00, 0xEF]);
         assert_eq!(Packet::pin_order(1, 2, 3).bytes(), &[0x7E, 0x06, 0x81, 1, 2, 3, 0xFF, 0x00, 0xEF]);
+        // A rotation — pin 1 blue, pin 2 red, pin 3 green — which is where an
+        // inverted reading of this command would finally show itself.
+        assert_eq!(Packet::pin_order(3, 1, 2).bytes(), &[0x7E, 0x06, 0x81, 3, 1, 2, 0xFF, 0x00, 0xEF]);
         assert_eq!(Packet::single_color(4).bytes(), &[0x7E, 0x05, 0x05, 0x01, 4, 0xFF, 0xFF, 0x08, 0xEF]);
     }
 

@@ -47,9 +47,11 @@ pub struct DeviceConfig {
     pub reconnect_attempts: u32,
     /// Extra strips to drive in lockstep with the primary one.
     pub group: Vec<String>,
-    /// Driver pin order as `[r, g, b]`, each 1–3. Set to `[1, 3, 2]` etc. if
-    /// red and green come out swapped. `null` leaves the strip's own setting
-    /// alone.
+    /// What each driver pin is wired to, in pin order: `1` red, `2` green,
+    /// `3` blue. `[1, 2, 3]` is the factory wiring; a strip whose colours come
+    /// out wrong wants whichever of the six permutations describes it. `null`
+    /// leaves whatever the controller already has alone, which matters because
+    /// it remembers and never reports back.
     pub pin_order: Option<[u8; 3]>,
 }
 
