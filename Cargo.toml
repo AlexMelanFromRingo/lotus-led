@@ -65,6 +65,10 @@ winit     = { version = "0.30", optional = true }
 # through cpal silently falls back to a microphone; this is the real thing.
 wasapi = { version = "0.15", optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }
+
+
 [features]
 default = ["ble"]
 
@@ -75,8 +79,10 @@ system  = ["dep:sysinfo"]
 # Windows-only genuine system-audio capture; no-op elsewhere.
 loopback = ["audio", "dep:wasapi"]
 gui     = ["ble", "dep:axum", "dep:tower-http"]
-tray    = ["gui", "dep:tray-icon", "dep:winit"]
-ffi      = ["ble"]
+#tray    = ["gui", "dep:tray-icon", "dep:winit"]
+tray    = ["gui", "dep:tray-icon", "dep:winit", "dep:gtk"] # keep existing tray deps and add "dep:gtk"
+ffi     = ["ble"]
+
 
 full = ["ble", "audio", "ambient", "system", "loopback", "ffi"]
 # Everything a desktop build wants.
