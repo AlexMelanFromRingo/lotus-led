@@ -52,6 +52,14 @@ pub fn run(port: u16, on_command: impl Fn(TrayCommand) + 'static) -> anyhow::Res
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
     use winit::window::WindowId;
 
+    let mut ev_builder = EventLoop::builder();
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+        ev_builder.with_activation_policy(ActivationPolicy::Accessory);
+    }
+    let event_loop = ev_builder.build()?;
+
     let menu = Menu::new();
     let open = MenuItem::new("Open Lotus LED", true, None);
     let on = MenuItem::new("Lights on", true, None);
@@ -76,6 +84,12 @@ pub fn run(port: u16, on_command: impl Fn(TrayCommand) + 'static) -> anyhow::Res
         (quit.id().clone(), TrayCommand::Quit),
     ];
 
+    #[cfg(all(target_os = "linux", feature = "tray"))]
+    if let Err(e) = gtk::init() {
+        eprintln!("[tray] GTK init failed ({e}), running without tray icon");
+        return Ok(());
+    }
+
     let mut builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_tooltip(format!("Lotus LED — http://localhost:{port}"));
@@ -91,11 +105,20 @@ pub fn run(port: u16, on_command: impl Fn(TrayCommand) + 'static) -> anyhow::Res
         rx: mpsc::Receiver<MenuEvent>,
     }
 
+    #[cfg(target_os = "linux")]
+    while gtk::events_pending() {
+        gtk::main_iteration_do(false);
+    }
+
     impl<F: Fn(TrayCommand)> ApplicationHandler for TrayApp<F> {
         fn resumed(&mut self, _: &ActiveEventLoop) {}
         fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
 
         fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+            #[cfg(target_os = "linux")]
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
             while let Ok(event) = self.rx.try_recv() {
                 if let Some((_, cmd)) = self.ids.iter().find(|(id, _)| *id == event.id) {
                     (self.handler)(*cmd);
@@ -118,7 +141,6 @@ pub fn run(port: u16, on_command: impl Fn(TrayCommand) + 'static) -> anyhow::Res
         let _ = tx.send(event);
     }));
 
-    let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = TrayApp { ids: ids.to_vec(), handler: on_command, rx };
     event_loop.run_app(&mut app)?;
